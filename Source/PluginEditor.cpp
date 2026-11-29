@@ -3,6 +3,11 @@
 
 static constexpr int kW = 1100, kH = 880, kCell = 80, kRow0 = 484, kRowH = 128, kSecH = 122, kAvail = 1040;
 
+static juce::String upperEs(const juce::String& s) {
+    return s.toUpperCase().replace(juce::String::fromUTF8("\xc3\xb3"), juce::String::fromUTF8("\xc3\x93")).replace(juce::String::fromUTF8("\xc3\xa9"), juce::String::fromUTF8("\xc3\x89"))
+            .replace(juce::String::fromUTF8("\xc3\xa1"), juce::String::fromUTF8("\xc3\x81")).replace(juce::String::fromUTF8("\xc3\xad"), juce::String::fromUTF8("\xc3\x8d"));
+}
+
 static bool rvIsVocalId(const std::string& n) {
 #define X(id,nm,mn,mx,df,sk,sec) if (sec <= 6 && n == #id) return true;
     RV_PARAMS(X)
@@ -83,12 +88,12 @@ RVEditor::RVEditor(RVProcessor& p) : AudioProcessorEditor(&p), proc(p) {
                 k.s->setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
                 k.s->setMouseDragSensitivity(170);
                 k.s->setTextBoxIsEditable(false);
-                k.s->textFromValueFunction = [dp, plus](double v) { juce::String t(v, dp); return (plus && v > 0.0) ? "+" + t : t; };
-                k.l = std::make_unique<juce::Label>(juce::String(), U8(uk.label).toUpperCase());
+                k.l = std::make_unique<juce::Label>(juce::String(), upperEs(U8(uk.label)));
                 k.l->setJustificationType(juce::Justification::centred); k.l->setFont(juce::FontOptions(9.f, juce::Font::bold));
                 k.l->setMinimumHorizontalScale(.7f);
                 k.l->setInterceptsMouseClicks(false, false);
                 k.a = std::make_unique<SA>(proc.apvts, id, *k.s);
+                k.s->textFromValueFunction = [dp, plus](double v) { juce::String t(v, dp); return (plus && v > 0.0) ? "+" + t : t; };   // despues del attachment (si no, lo pisa)
                 k.s->updateText();
                 content.addAndMakeVisible(*k.s); content.addAndMakeVisible(*k.l);
                 knobs.push_back(std::move(k));
@@ -207,7 +212,7 @@ void RVEditor::paintPanels(juce::Graphics& g) {
         g.setColour(t.secBg.withMultipliedAlpha(al)); g.fillRoundedRectangle(b.r.toFloat(), 10.f);
         g.setColour(t.secBorder.withMultipliedAlpha(al)); g.drawRoundedRectangle(b.r.toFloat(), 10.f, 1.f);
         g.setColour(t.accentHi.withMultipliedAlpha(al)); g.setFont(juce::FontOptions(10.f, juce::Font::bold));
-        g.drawText(b.name.toUpperCase(), b.r.getX() + 8, b.r.getY() + 3, b.r.getWidth() - 12, 14, juce::Justification::left);
+        g.drawText(upperEs(b.name), b.r.getX() + 8, b.r.getY() + 3, b.r.getWidth() - 12, 14, juce::Justification::left);
     }
     g.setFont(juce::FontOptions(8.f)); g.setColour(t.hint);
     for (auto& k : knobs) if (k.tab == tab) g.drawText(k.hint, k.hr, juce::Justification::centred);
