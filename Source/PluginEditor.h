@@ -10,6 +10,7 @@ public:
     explicit RVEditor(RVProcessor&);
     ~RVEditor() override;
     void resized() override;
+    void showCreditsForPreview() { openCredits(true); }
 private:
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;

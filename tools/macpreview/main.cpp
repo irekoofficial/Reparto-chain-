@@ -14,5 +14,20 @@ int main(int argc, char** argv) {
     juce::File f(argc > 1 ? argv[1] : "preview.png"); f.deleteFile(); juce::FileOutputStream o(f);
     juce::PNGImageFormat().writeImageToStream(img, o);
     printf("ok %dx%d\n", ed->getWidth(), ed->getHeight());
+#ifndef RV_LITE
+    {   // V2: creditos y los otros temas
+        auto shot = [&](int theme, bool cred, const char* suffix) {
+            p.apvts.state.setProperty("theme", theme, nullptr);
+            std::unique_ptr<juce::AudioProcessorEditor> e2(p.createEditor());
+            if (cred) if (auto* r = dynamic_cast<RVEditor*>(e2.get())) r->showCreditsForPreview();
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
+            auto im = e2->createComponentSnapshot(e2->getLocalBounds(), true, 1.0f);
+            juce::File f2(juce::String(argc > 1 ? argv[1] : "preview.png").replace(".png", suffix)); f2.deleteFile(); juce::FileOutputStream o2(f2);
+            juce::PNGImageFormat().writeImageToStream(im, o2);
+        };
+        shot(1, true, "-creditos-natural.png"); shot(0, true, "-creditos-oscuro.png"); shot(2, true, "-creditos-claro.png");
+        shot(0, false, "-oscuro.png"); shot(2, false, "-claro.png");
+    }
+#endif
     return 0;
 }
