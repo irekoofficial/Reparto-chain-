@@ -1,5 +1,7 @@
 name: Build VST3 + Instalador (Windows)
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -29,3 +31,8 @@ jobs:
         with:
           name: RepartoVocalSuite-VST3-suelto
           path: out
+      - name: Publicar en Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create win-v2.0.${{ github.run_number }} dist/RepartoVocalSuite-Setup.exe --title "Reparto Chain V2 Windows" --notes "Instalador Windows (VST3 + Standalone)"
