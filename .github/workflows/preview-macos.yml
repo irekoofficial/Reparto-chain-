@@ -4,7 +4,7 @@ permissions:
   contents: write
 jobs:
   preview:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - run: cmake -B bp -DCMAKE_BUILD_TYPE=Release -DRV_MAC_PREVIEW=ON -DCMAKE_OSX_ARCHITECTURES=arm64
