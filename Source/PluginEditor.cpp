@@ -1,112 +1,336 @@
 #include "PluginEditor.h"
+#include "Presets.h"
 
-static constexpr int kW = 1100, kH = 840, kCell = 100, kGap = 16, kRowH = 112, kTop = 484;
+static constexpr int kW = 1100, kH = 880, kCell = 80, kRow0 = 484, kRowH = 128, kSecH = 122, kAvail = 1040;
+
+static bool rvIsVocalId(const std::string& n) {
+#define X(id,nm,mn,mx,df,sk,sec) if (sec <= 6 && n == #id) return true;
+    RV_PARAMS(X)
+#undef X
+    return false;
+}
 
 RVEditor::RVEditor(RVProcessor& p) : AudioProcessorEditor(&p), proc(p) {
+    theme = juce::jlimit(0, 2, (int)proc.apvts.state.getProperty("theme", 1));
+    hmode = juce::jlimit(0, 3, (int)proc.apvts.state.getProperty("hmode", 0));
+    season = juce::jlimit(0, 3, (int)proc.apvts.state.getProperty("season", rvPresetSeason(proc.getCurrentProgram())));
+    lastProg = proc.getCurrentProgram();
+    loadImages();
+    look.setTheme(theme);
     setLookAndFeel(&look);
     addAndMakeVisible(content);
     content.addAndMakeVisible(scene);
-    scene.provider = [this] { return readState(); };
     content.addAndMakeVisible(panels);
-    panels.fn = [this](juce::Graphics& g) {
-        const juce::Colour gold = RVLook::gold;
-        g.setColour(juce::Colour(0xcc100e1a)); g.fillRoundedRectangle(10.f, 444.f, (float)kW - 20.f, (float)kH - 454.f, 16.f);
-        g.setColour(gold.withAlpha(.35f)); g.drawRoundedRectangle(10.f, 444.f, (float)kW - 20.f, (float)kH - 454.f, 16.f, 1.5f);
-        for (auto& gr : groups) {
-            g.setColour(juce::Colour(0x66000000)); g.fillRoundedRectangle(gr.r.toFloat(), 10.f);
-            g.setColour(gold.withAlpha(.25f)); g.drawRoundedRectangle(gr.r.toFloat(), 10.f, 1.f);
-            g.setColour(gold); g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
-            g.drawText(gr.name, gr.r.getX() + 10, gr.r.getY() + 3, gr.r.getWidth() - 20, 14, juce::Justification::left);
-        }
-    };
-    for (int i = 0; i < proc.getNumPrograms(); ++i) presetBox.addItem(proc.getProgramName(i), i + 1);
+    panels.setInterceptsMouseClicks(false, false);
+    panels.fn = [this](juce::Graphics& g) { paintPanels(g); };
+    content.addAndMakeVisible(brand);
+    brand.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    brand.fn = [this](juce::Graphics& g) { paintBrand(g); };
+    brand.down = [this](const juce::MouseEvent&) { openCredits(true); };
+    content.addAndMakeVisible(meter);
+    meter.setInterceptsMouseClicks(false, false);
+    meter.fn = [this](juce::Graphics& g) { paintMeter(g); };
+
+    // presets agrupados
+    const struct { const char* name; int a, b; } groups[] = { { "Voz", 0, 4 }, { "Master (version 1)", 5, 13 }, { "Voz + Master", 14, 14 }, { "Master nuevos", 15, 19 } };
+    for (auto& gr : groups) {
+        presetBox.addSectionHeading(gr.name);
+        for (int i = gr.a; i <= gr.b && i < proc.getNumPrograms(); ++i) presetBox.addItem(proc.getProgramName(i), i + 1);
+    }
     presetBox.setSelectedId(proc.getCurrentProgram() + 1, juce::dontSendNotification);
-    presetBox.onChange = [this] { proc.setCurrentProgram(presetBox.getSelectedId() - 1); };
+    presetBox.onChange = [this] {
+        const int idx = presetBox.getSelectedId() - 1;
+        if (idx < 0) return;
+        lastProg = idx;
+        proc.setCurrentProgram(idx);
+        season = rvPresetSeason(idx); hmode = 0;
+        seBox.setSelectedId(season + 1, juce::dontSendNotification); hmBox.setSelectedId(hmode + 1, juce::dontSendNotification);
+        bool hasV = false;
+        for (auto& kv : rvPresets()[(size_t)idx].v) if (rvIsVocalId(kv.first)) hasV = true;
+        showTab(hasV || idx == 0 ? 0 : 1);
+        applyScene();
+    };
     content.addAndMakeVisible(presetBox);
-    for (auto* b : { &vocalBtn, &masterBtn }) content.addAndMakeVisible(b);
+    for (auto* b : { &vocalBtn, &masterBtn }) { b->setClickingTogglesState(true); content.addAndMakeVisible(b); }
     vocalAtt = std::make_unique<BA>(proc.apvts, "vocalOn", vocalBtn);
     masterAtt = std::make_unique<BA>(proc.apvts, "masterOn", masterBtn);
     for (auto* b : { &tabVoz, &tabMaster }) { b->setClickingTogglesState(true); b->setRadioGroupId(77); content.addAndMakeVisible(b); }
     tabVoz.onClick = [this] { showTab(0); }; tabMaster.onClick = [this] { showTab(1); };
-    tabVoz.setToggleState(true, juce::dontSendNotification);
+    resetBtn.onClick = [this] { proc.setCurrentProgram(proc.getCurrentProgram()); };
+    content.addAndMakeVisible(resetBtn);
     static const int pcts[4] = { 25, 50, 75, 100 };
     for (int i = 0; i < 4; ++i) {
         auto& b = sizeBtn[i]; b.setButtonText(juce::String(pcts[i]) + "%"); b.setClickingTogglesState(true); b.setRadioGroupId(78);
         b.onClick = [this, i] { setScalePct(pcts[i]); }; content.addAndMakeVisible(b);
     }
-#define X(id,n,mn,mx,df,sk,sec) { Knob k; k.section = sec; k.s = std::make_unique<juce::Slider>(juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow); \
-        k.s->setTextBoxStyle(juce::Slider::TextBoxBelow, false, kCell - 6, 16); k.s->setNumDecimalPlacesToDisplay((mx - mn) <= 2.5f ? 2 : ((mx - mn) <= 40.f ? 1 : 0)); \
-        k.s->setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack); k.s->setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack); k.s->setColour(juce::Slider::textBoxTextColourId, RVLook::gold); k.s->setRotaryParameters(juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true); \
-        k.l = std::make_unique<juce::Label>(juce::String(), juce::String(n).toUpperCase()); k.l->setJustificationType(juce::Justification::centred); k.l->setFont(juce::FontOptions(10.f, juce::Font::bold)); \
-        k.l->setColour(juce::Label::textColourId, juce::Colours::white.withAlpha(.85f)); \
-        k.a = std::make_unique<SA>(proc.apvts, #id, *k.s); { const int dp = (mx - mn) <= 2.5f ? 2 : ((mx - mn) <= 40.f ? 1 : 0); k.s->textFromValueFunction = [dp](double v) { return juce::String(v, dp); }; k.s->updateText(); } content.addAndMakeVisible(*k.s); content.addAndMakeVisible(*k.l); knobs.push_back(std::move(k)); }
-    RV_PARAMS(X)
-#undef X
+
+    // perillas
+    auto addKnobs = [this](const std::vector<UiSec>& secs, int tabIdx) {
+        int si = 0;
+        for (auto& sec : secs) {
+            for (auto& uk : sec.k) {
+                auto* prm = dynamic_cast<juce::RangedAudioParameter*>(proc.apvts.getParameter(uk.id));
+                if (prm == nullptr) continue;
+                const auto rg = prm->getNormalisableRange();
+                const float mn = rg.start, mx = rg.end, span = mx - mn;
+                const juce::String id(uk.id);
+                const bool zero = id == "hpf" || id == "dsFreq" || id == "cRelease" || id == "dlyTime" || id == "revPre" || id == "mBassMono";
+                const int dp = zero ? 0 : (span >= 60.f ? 0 : (span >= 12.f ? 1 : 2));
+                const bool plus = mn < 0.f && id != "mGlueThr" ? true : (id == "mGlueThr");
+                Knob k; k.id = id; k.tab = tabIdx; k.sec = si; k.hint = juce::String(juce::CharPointer_UTF8("\xe2\x86\x92 ")) + U8(uk.link);
+                k.s = std::make_unique<juce::Slider>(juce::Slider::RotaryVerticalDrag, juce::Slider::TextBoxBelow);
+                k.s->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 16);
+                k.s->setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+                k.s->setMouseDragSensitivity(170);
+                k.s->setTextBoxIsEditable(false);
+                k.s->textFromValueFunction = [dp, plus](double v) { juce::String t(v, dp); return (plus && v > 0.0) ? "+" + t : t; };
+                k.l = std::make_unique<juce::Label>(juce::String(), U8(uk.label).toUpperCase());
+                k.l->setJustificationType(juce::Justification::centred); k.l->setFont(juce::FontOptions(9.f, juce::Font::bold));
+                k.l->setMinimumHorizontalScale(.7f);
+                k.l->setInterceptsMouseClicks(false, false);
+                k.a = std::make_unique<SA>(proc.apvts, id, *k.s);
+                k.s->updateText();
+                content.addAndMakeVisible(*k.s); content.addAndMakeVisible(*k.l);
+                knobs.push_back(std::move(k));
+            }
+            ++si;
+        }
+    };
+    addKnobs(uiTabVoz(), 0); addKnobs(uiTabMaster(), 1);
+
+    // creditos
+    content.addChildComponent(credits);
+    credits.fn = [this](juce::Graphics& g) { paintCredits(g); };
+    for (auto* c : { &thBox, &hmBox, &seBox }) credits.addAndMakeVisible(*c);
+    thBox.addItem("Tema oscuro", 1); thBox.addItem("Tema natural", 2); thBox.addItem("Tema claro", 3);
+    hmBox.addItem(U8("Autom\xc3\xa1tico"), 1); hmBox.addItem(U8("D\xc3\xad" "a"), 2); hmBox.addItem("Tarde", 3); hmBox.addItem("Noche", 4);
+    seBox.addItem("Verano", 1); seBox.addItem(U8("Oto\xc3\xb1o"), 2); seBox.addItem("Invierno", 3); seBox.addItem("Primavera", 4);
+    thBox.setSelectedId(theme + 1, juce::dontSendNotification);
+    hmBox.setSelectedId(hmode + 1, juce::dontSendNotification);
+    seBox.setSelectedId(season + 1, juce::dontSendNotification);
+    thBox.onChange = [this] { applyTheme(thBox.getSelectedId() - 1); };
+    hmBox.onChange = [this] { hmode = hmBox.getSelectedId() - 1; applyScene(); };
+    seBox.onChange = [this] { season = seBox.getSelectedId() - 1; applyScene(); };
+    credits.addAndMakeVisible(backBtn);
+    backBtn.onClick = [this] { openCredits(false); };
+
     int pct = (int)proc.apvts.state.getProperty("uiScale", 100);
     if (pct != 25 && pct != 50 && pct != 75) pct = 100;
     setScalePct(pct);
+    applyTheme(theme);
+    applyScene();
     showTab(0);
+    startTimerHz(30);
 }
 
-RVEditor::~RVEditor() { setLookAndFeel(nullptr); }
+RVEditor::~RVEditor() { stopTimer(); setLookAndFeel(nullptr); }
 
-// Lo que haces con las perillas mueve la escena
-SceneState RVEditor::readState() const {
-    SceneState s;
-    auto pos = [](float v) { return juce::jmax(0.f, v); };
-    s.day    = juce::jlimit(0.f, 1.f, pos(raw("eqAir")) / 9.f + pos(raw("mHigh")) / 6.f);                 // mas aire/brillo -> amanece
-    s.fog    = juce::jlimit(0.f, 1.f, raw("revMix") * (.6f + .4f * raw("revSize")));                        // reverb -> bruma y nubes
-    s.neon   = juce::jlimit(0.f, 1.f, .25f + raw("satDrive") / 24.f * .35f + raw("satMix") * .3f + raw("mDrive") / 18.f * .3f + raw("mClip") * .3f); // saturacion -> neon
-    s.car    = juce::jlimit(0.f, 1.f, (raw("cRatio") - 1.f) / 9.f * .7f + raw("cMakeup") / 18.f * .3f);   // compresion -> trafico
-    s.echo   = juce::jlimit(0.f, 1.f, raw("dlyMix") + raw("dlyFb") * .3f * raw("dlyMix"));                 // delay -> sombras eco
-    s.bounce = juce::jlimit(0.f, 1.f, (raw("eqLow") + 9.f) / 18.f);                                        // graves -> rebote
-    s.spread = juce::jlimit(0.f, 1.f, raw("mWidth") / 2.f);                                                // ancho -> separacion
-    s.walk   = juce::jlimit(0.f, 1.f, pos(raw("vOut")) / 12.f + pos(raw("inGain")) / 24.f + pos(raw("mOut")) / 6.f); // mas volumen -> caminan
-    s.level  = juce::jlimit(0.f, 1.f, proc.meterLevel.load());
-    return s;
+void RVEditor::loadImages() {
+    imgTitle = juce::ImageFileFormat::loadFrom(BinaryData::title_png, (size_t)BinaryData::title_pngSize);
+    imgIreko = juce::ImageFileFormat::loadFrom(BinaryData::ireko_png, (size_t)BinaryData::ireko_pngSize);
+    imgFory = juce::ImageFileFormat::loadFrom(BinaryData::fory_png, (size_t)BinaryData::fory_pngSize);
+    imgYeitaly = juce::ImageFileFormat::loadFrom(BinaryData::yeitaly_png, (size_t)BinaryData::yeitaly_pngSize);
+}
+
+void RVEditor::applyTheme(int t) {
+    theme = juce::jlimit(0, 2, t);
+    proc.apvts.state.setProperty("theme", theme, nullptr);
+    look.setTheme(theme);
+    thBox.setSelectedId(theme + 1, juce::dontSendNotification);
+    const auto& th = rvTheme(theme);
+    for (auto& k : knobs) {
+        k.l->setColour(juce::Label::textColourId, th.txt);
+        k.s->setColour(juce::Slider::textBoxTextColourId, th.value);
+        k.s->repaint();
+    }
+    sendLookAndFeelChange();
+    repaint();
+}
+
+void RVEditor::applyScene() {
+    proc.apvts.state.setProperty("season", season, nullptr);
+    proc.apvts.state.setProperty("hmode", hmode, nullptr);
+    scene.setClip(SceneV2::clipFor(season, hmode));
+}
+
+void RVEditor::openCredits(bool on) {
+    credits.setVisible(on);
+    if (on) credits.toFront(false);
 }
 
 void RVEditor::setScalePct(int pct) {
     static const int pcts[4] = { 25, 50, 75, 100 };
     scalePct = pct;
-    proc.apvts.state.setProperty("uiScale", pct, nullptr);   // se recuerda al cerrar y abrir
+    proc.apvts.state.setProperty("uiScale", pct, nullptr);
     for (int i = 0; i < 4; ++i) sizeBtn[i].setToggleState(pcts[i] == pct, juce::dontSendNotification);
     setSize(juce::roundToInt(kW * pct / 100.f), juce::roundToInt(kH * pct / 100.f));
 }
 
 void RVEditor::showTab(int t) {
     tab = t;
-    for (auto& k : knobs) { bool vis = (t == 0) ? k.section <= 6 : k.section >= 7; k.s->setVisible(vis); k.l->setVisible(vis); }
+    tabVoz.setToggleState(t == 0, juce::dontSendNotification);
+    tabMaster.setToggleState(t == 1, juce::dontSendNotification);
+    for (auto& k : knobs) { const bool v = k.tab == t; k.s->setVisible(v); k.l->setVisible(v); }
     resized();
     panels.repaint();
 }
 
+void RVEditor::timerCallback() {
+    scene.tick();
+    const float l = proc.meterL.load(), r = proc.meterR.load();
+    lvL += (l - lvL) * (l > lvL ? .6f : .15f);
+    lvR += (r - lvR) * (r > lvR ? .6f : .15f);
+    meter.repaint();
+    const int cp = proc.getCurrentProgram();
+    if (cp != lastProg) {                      // el host cambio de programa
+        lastProg = cp;
+        presetBox.setSelectedId(cp + 1, juce::dontSendNotification);
+        season = rvPresetSeason(cp); hmode = 0;
+        seBox.setSelectedId(season + 1, juce::dontSendNotification); hmBox.setSelectedId(1, juce::dontSendNotification);
+        applyScene();
+    }
+}
+
+// ---------------------------------------------------------------- dibujo
+void RVEditor::paintPanels(juce::Graphics& g) {
+    const auto& t = rvTheme(theme);
+    // tarjeta superior derecha
+    g.setColour(t.panelBg); g.fillRoundedRectangle(766.f, 12.f, 320.f, 112.f, 12.f);
+    g.setColour(t.panelLine.withAlpha(.8f)); g.drawRoundedRectangle(766.f, 12.f, 320.f, 112.f, 12.f, 1.f);
+    // consola
+    g.setGradientFill(juce::ColourGradient(t.bg1, 0.f, 440.f, t.bg2, 0.f, (float)kH, false));
+    g.fillRect(0, 440, kW, kH - 440);
+    g.setColour(t.secBorder); g.drawHorizontalLine(440, 0.f, (float)kW);
+    const bool chainOn = proc.apvts.getRawParameterValue(tab == 0 ? "vocalOn" : "masterOn")->load() > .5f;
+    const float al = chainOn ? 1.f : .38f;
+    for (auto& b : boxes) {
+        g.setColour(t.secBg.withMultipliedAlpha(al)); g.fillRoundedRectangle(b.r.toFloat(), 10.f);
+        g.setColour(t.secBorder.withMultipliedAlpha(al)); g.drawRoundedRectangle(b.r.toFloat(), 10.f, 1.f);
+        g.setColour(t.accentHi.withMultipliedAlpha(al)); g.setFont(juce::FontOptions(10.f, juce::Font::bold));
+        g.drawText(b.name.toUpperCase(), b.r.getX() + 8, b.r.getY() + 3, b.r.getWidth() - 12, 14, juce::Justification::left);
+    }
+    g.setFont(juce::FontOptions(8.f)); g.setColour(t.hint);
+    for (auto& k : knobs) if (k.tab == tab) g.drawText(k.hint, k.hr, juce::Justification::centred);
+}
+
+void RVEditor::paintBrand(juce::Graphics& g) {
+    if (imgTitle.isValid()) {
+        const float h = 128.f, w = h * (float)imgTitle.getWidth() / (float)imgTitle.getHeight();
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(imgTitle, juce::Rectangle<float>(6.f, 4.f, w, h));
+    }
+    g.setFont(juce::FontOptions(11.f, juce::Font::bold));
+    g.setColour(juce::Colours::black.withAlpha(.8f)); g.drawText(U8("VERSION 2 \xc2\xb7 VOCAL & MASTER SUITE"), 7, 140, 300, 14, juce::Justification::left);
+    g.setColour(juce::Colour(0xffffaa70)); g.drawText(U8("VERSION 2 \xc2\xb7 VOCAL & MASTER SUITE"), 6, 139, 300, 14, juce::Justification::left);
+}
+
+void RVEditor::paintMeter(juce::Graphics& g) {
+    const auto& t = rvTheme(theme);
+    const float v[2] = { juce::jlimit(0.f, 1.f, lvL), juce::jlimit(0.f, 1.f, lvR) };
+    for (int c = 0; c < 2; ++c) {
+        const int x = 6 + c * 22;
+        for (int i = 0; i < 24; ++i) {
+            const bool on = (float)i / 24.f < v[c];
+            const juce::Colour col = i >= 20 ? juce::Colour(0xffff4636) : (i >= 16 ? juce::Colour(0xffffc446) : juce::Colour(0xffff9646));
+            g.setColour(on ? col : (theme == 2 ? juce::Colour(0xffd5d5dc) : juce::Colour(0xff3e2e3e)));
+            g.fillRect((float)x, 206.f - (float)(i + 1) * 8.4f, 14.f, 6.f);
+        }
+        g.setColour(t.dim); g.setFont(juce::FontOptions(9.f, juce::Font::bold));
+        g.drawText(c == 0 ? "L" : "R", x - 4, 208, 22, 12, juce::Justification::centred);
+    }
+}
+
+void RVEditor::paintCredits(juce::Graphics& g) {
+    const auto& t = rvTheme(theme);
+    g.setGradientFill(juce::ColourGradient(t.credA, 550.f, 260.f, t.credB, 550.f, 260.f + 700.f, true));
+    g.fillAll();
+    // tarjeta de ajustes (arriba a la derecha)
+    g.setColour(t.panelBg); g.fillRoundedRectangle(946.f, 10.f, 142.f, 122.f, 10.f);
+    g.setColour(t.panelLine); g.drawRoundedRectangle(946.f, 10.f, 142.f, 122.f, 10.f, 1.f);
+    g.setFont(juce::FontOptions(8.f, juce::Font::bold)); g.setColour(t.accentHi);
+    g.drawText("TEMA", 946, 13, 142, 10, juce::Justification::centred);
+    g.drawText("AMBIENTE", 946, 55, 142, 10, juce::Justification::centred);
+    if (imgTitle.isValid()) {
+        const float h = 190.f, w = h * (float)imgTitle.getWidth() / (float)imgTitle.getHeight();
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(imgTitle, juce::Rectangle<float>(550.f - w * .5f, 40.f, w, h));
+    }
+    g.setFont(juce::FontOptions(11.f, juce::Font::bold)); g.setColour(t.credHead);
+    g.drawText(U8("VERSION 2 \xc2\xb7 VOCAL & MASTER SUITE"), 0, 238, kW, 14, juce::Justification::centred);
+    struct Blk { const char* h; const char* p; };
+    const Blk B[] = {
+        { "UN PLUGIN DE", "by ireko" },
+        { "IDEA, DIRECCI\xc3\x93N Y PRODUCCI\xc3\x93N", "by ireko" },
+        { "ESTILOS DE LOS PRESETS MASTER", "Honda \xc2\xb7 Befocus 1 \xc2\xb7 Befocus 2 \xc2\xb7 Dichavate \xc2\xb7 El Bandolero\nMauro El C\xc3\xb3" "digo Secreto \xc2\xb7 Jefe White \xc2\xb7 Dave Produce\nDJ Perso \xc2\xb7 Ireko \xc2\xb7 DJ Brader \xc2\xb7 Cal Lybeats \xc2\xb7 DJ Pive" },
+        { "ESCENA", "Escena ambientada en Cuba, no realista,\ninspirada en el videojuego GTA 6" },
+        { "DISTRIBUCI\xc3\x93N", "\xc3\x9a" "nicamente distribuido por by ireko - Fory & Yeitaly" },
+        { "GRACIAS", "A todos los que apoyan el reparto" } };
+    int y = 276;
+    for (auto& b : B) {
+        g.setFont(juce::FontOptions(11.f, juce::Font::bold)); g.setColour(t.credHead);
+        g.drawText(U8(b.h), 0, y, kW, 14, juce::Justification::centred);
+        y += 20;
+        g.setFont(juce::FontOptions(15.f)); g.setColour(t.credTxt);
+        auto lines = juce::StringArray::fromLines(U8(b.p));
+        for (auto& ln : lines) { g.drawText(ln, 0, y, kW, 22, juce::Justification::centred); y += 22; }
+        y += 14;
+    }
+    // logos abajo a la derecha, juntos
+    auto tint = [&](const juce::Image& im, juce::Rectangle<float> r) {
+        if (!im.isValid()) return;
+        g.setGradientFill(juce::ColourGradient(t.logoTop, 0.f, r.getY(), t.logoBot, 0.f, r.getBottom(), false));
+        g.drawImage(im, r, juce::RectanglePlacement::centred, true);
+    };
+    const float cy = (float)kH - 24.f - 22.f;
+    tint(imgIreko, { 856.f, cy - 21.f, 84.f, 42.f });
+    tint(imgFory, { 950.f, cy - 17.f, 88.f, 34.f });
+    tint(imgYeitaly, { 1048.f, cy - 22.f, 26.f, 44.f });
+}
+
+// ---------------------------------------------------------------- estado de la escena (V2: la escena es el video)
 void RVEditor::resized() {
     content.setTransform(juce::AffineTransform::scale((float)getWidth() / (float)kW));
     content.setBounds(0, 0, kW, kH);
-    scene.setBounds(0, 0, kW, kH);
+    scene.setBounds(0, 0, kW, 440);
     panels.setBounds(0, 0, kW, kH);
-    presetBox.setBounds(kW - 350, 16, 330, 30);
-    vocalBtn.setBounds(kW - 350, 54, 160, 28); masterBtn.setBounds(kW - 180, 54, 160, 28);
-    for (int i = 0; i < 4; ++i) sizeBtn[i].setBounds(kW - 350 + i * 84, 90, 78, 24);
-    tabVoz.setBounds(26, 452, 110, 26); tabMaster.setBounds(142, 452, 110, 26);
-    // filas de secciones por pestana
-    static const std::vector<std::vector<int>> rowsVoz = { { 0, 1, 2 }, { 3, 4, 6 }, { 5 } }, rowsMaster = { { 7 }, { 8 } };
-    const auto& rows = tab == 0 ? rowsVoz : rowsMaster;
-    groups.clear();
-    int y = kTop;
+    brand.setBounds(14, 8, 300, 160);
+    meter.setBounds(1034, 640, 60, 226);
+    presetBox.setBounds(774, 20, 304, 30);
+    vocalBtn.setBounds(774, 56, 149, 26); masterBtn.setBounds(929, 56, 149, 26);
+    for (int i = 0; i < 4; ++i) sizeBtn[i].setBounds(774 + i * 77, 90, 71, 24);
+    tabVoz.setBounds(16, 448, 70, 26); tabMaster.setBounds(92, 448, 84, 26);
+    resetBtn.setBounds(960, 448, 124, 26);
+    credits.setBounds(0, 0, kW, kH);
+    thBox.setBounds(954, 24, 126, 26); hmBox.setBounds(954, 66, 126, 26); seBox.setBounds(954, 96, 126, 26);
+    backBtn.setBounds(500, 770, 100, 34);
+
+    // secciones de la pestana actual, repartidas en filas centradas
+    boxes.clear();
+    const auto& secs = tab == 0 ? uiTabVoz() : uiTabMaster();
+    std::vector<std::vector<int>> rows(1);
+    int used = 0;
+    for (int s = 0; s < (int)secs.size(); ++s) {
+        const int w = (int)secs[(size_t)s].k.size() * kCell + 12;
+        if (used > 0 && used + 8 + w > kAvail) { rows.emplace_back(); used = 0; }
+        used += (used > 0 ? 8 : 0) + w; rows.back().push_back(s);
+    }
+    int y = kRow0;
     for (auto& row : rows) {
-        int cnt = 0; for (int sec : row) for (auto& k : knobs) if (k.section == sec) ++cnt;
-        int total = cnt * kCell + ((int)row.size() - 1) * kGap, x = (kW - total) / 2;
-        for (int sec : row) {
+        int total = 0;
+        for (int s : row) total += (int)secs[(size_t)s].k.size() * kCell + 12;
+        total += ((int)row.size() - 1) * 8;
+        int x = (kAvail - total) / 2;
+        for (int s : row) {
+            const int n = (int)secs[(size_t)s].k.size();
+            boxes.push_back({ juce::Rectangle<int>(x, y, n * kCell + 12, kSecH), U8(secs[(size_t)s].name), tab });
             int c = 0;
-            for (auto& k : knobs) if (k.section == sec) {
-                int kx = x + c * kCell; ++c;
-                k.l->setBounds(kx, y + 16, kCell, 14);
-                k.s->setBounds(kx + 4, y + 30, kCell - 8, 82 - 2);
+            for (auto& k : knobs) if (k.tab == tab && k.sec == s) {
+                const int kx = x + 6 + c * kCell; ++c;
+                k.l->setBounds(kx, y + 17, kCell, 14);
+                k.s->setBounds(kx + 2, y + 31, kCell - 4, 76);
+                k.hr = juce::Rectangle<int>(kx, y + 108, kCell, 12);
             }
-            groups.push_back({ juce::Rectangle<int>(x - 4, y, c * kCell + 8, kRowH - 6), RV_SECTIONS[sec] });
-            x += c * kCell + kGap;
+            x += n * kCell + 12 + 8;
         }
         y += kRowH;
     }

@@ -34,6 +34,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<float> meterLevel{ 0.f };   // nivel de salida para animar la escena
     std::atomic<float> meter{ 0.f };
+    std::atomic<float> meterL{ 0.f }, meterR{ 0.f };   // medidor estereo de la interfaz V2
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();
     rv::Engine engine;

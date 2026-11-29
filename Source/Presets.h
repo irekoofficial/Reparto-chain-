@@ -81,6 +81,17 @@ inline const std::vector<PresetDef>& rvPresets() {
             {"dlyTime",300},{"dlyFb",0.25},{"dlyMix",0.08},
             {"revSize",0.4},{"revDamp",0.5},{"revPre",25},{"revMix",0.08},
             {"masterOn",1},{"mEq1",-1.1},{"mEq2",-1.5},{"mEq3",-0.1},{"mEq4",1.1},{"mEq5",1.1},{"mEq6",0.5},{"mWidth",1.02},{"mBassMono",107},{"mClip",0.6},{"mGlueRat",1.6},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",11.1} } },
+
+        // ---- Masters nuevos (V2) ----
+        { "Master estilo DJ Perso", { {"mEq1",-2},{"mEq2",0.2},{"mEq3",-1},{"mEq4",0.9},{"mEq5",0.9},{"mEq6",1},{"mWidth",1.19},{"mBassMono",143},{"mClip",0.3},{"mGlueRat",2.2},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",10.9},{"vocalOn",0},{"masterOn",1} } },
+
+        { "Master estilo Ireko", { {"mEq1",1.9},{"mEq2",0.6},{"mEq3",0.5},{"mEq4",-2},{"mEq5",-0.9},{"mEq6",-0},{"mWidth",0.85},{"mBassMono",113},{"mClip",0.46},{"mGlueRat",2},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",10.5},{"vocalOn",0},{"masterOn",1} } },
+
+        { "Master estilo DJ Brader", { {"mEq1",-0.1},{"mEq2",-1},{"mEq3",-0.6},{"mEq4",-1.2},{"mEq5",0.5},{"mEq6",2.5},{"mWidth",0.7},{"mBassMono",200},{"mClip",0.34},{"mGlueRat",1.9},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",9.4},{"vocalOn",0},{"masterOn",1} } },
+
+        { "Master estilo Cal Lybeats", { {"mEq1",1.6},{"mEq2",0.6},{"mEq3",1.1},{"mEq4",1.5},{"mEq5",-1.4},{"mEq6",-3.4},{"mWidth",1.28},{"mBassMono",200},{"mClip",0.43},{"mGlueRat",1.8},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",10.8},{"vocalOn",0},{"masterOn",1} } },
+
+        { "Master estilo DJ Pive", { {"mEq1",-1.4},{"mEq2",-0.3},{"mEq3",0.1},{"mEq4",0.8},{"mEq5",1},{"mEq6",-0.1},{"mWidth",1.27},{"mBassMono",143},{"mClip",0.2},{"mGlueRat",1.9},{"mGlueThr",-14},{"mCeiling",-0.3},{"mDrive",9.7},{"vocalOn",0},{"masterOn",1} } }
     };
     return P;
 }
@@ -91,3 +102,6 @@ inline void rvApplyPreset(Params& p, int idx) {
     if (idx < 0 || idx >= (int)P.size()) return;
     for (auto& kv : P[idx].v) p.set(kv.first, kv.second);
 }
+
+// Estacion de la escena para cada preset (0 verano, 1 otono, 2 invierno, 3 primavera)
+inline int rvPresetSeason(int i) { static const int S[] = { 3,0,1,2,3,0,2,1,0,3,1,2,3,0,2,0,3,1,2,0 }; return (i >= 0 && i < 20) ? S[i] : 0; }

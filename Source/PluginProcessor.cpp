@@ -50,6 +50,8 @@ void RVProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiBuffer&)
     meterLevel.store(juce::jmax(buf.getMagnitude(0, 0, buf.getNumSamples()), meterLevel.load() * 0.9f));
     float pk = juce::jmax(buf.getMagnitude(0, 0, buf.getNumSamples()), buf.getMagnitude(1, 0, buf.getNumSamples()));
     meter.store(juce::jmax(pk, meter.load() * 0.85f));
+    meterL.store(juce::jmax(buf.getMagnitude(0, 0, buf.getNumSamples()), meterL.load() * 0.85f));
+    meterR.store(juce::jmax(buf.getMagnitude(1, 0, buf.getNumSamples()), meterR.load() * 0.85f));
 }
 
 void RVProcessor::setCurrentProgram(int idx) {

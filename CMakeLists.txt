@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RepartoVocalSuite VERSION 1.1.0)
+project(RepartoVocalSuite VERSION 2.0.0)
 set(CMAKE_CXX_STANDARD 17)
 include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
@@ -23,10 +23,16 @@ juce_add_plugin(RepartoVocalSuite
     IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 
+# ---- Recursos V2: cuadros de la escena (JPEG), titulo y logos ----
+file(GLOB RV_FRAMES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/frames/*.jpg)
+file(GLOB RV_IMGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Assets/img/*.png)
+juce_add_binary_data(RVAssets SOURCES ${RV_FRAMES} ${RV_IMGS})
+set_target_properties(RVAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 target_sources(RepartoVocalSuite PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_compile_definitions(RepartoVocalSuite PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(RepartoVocalSuite PRIVATE
-    juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics
+    juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics RVAssets
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
 # ---- Version LITE: interfaz estatica con 2 perillas por modulo y motor ligero ----
@@ -58,5 +64,8 @@ if(RV_MAC_PREVIEW)
     target_include_directories(MacPreview${v} PRIVATE Source)
     target_compile_definitions(MacPreview${v} PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_AU=0 JUCE_PLUGINHOST_VST3=0)
     target_link_libraries(MacPreview${v} PRIVATE juce::juce_gui_basics juce::juce_audio_processors juce::juce_recommended_config_flags)
+    if(NOT v STREQUAL "Lite")
+      target_link_libraries(MacPreview${v} PRIVATE RVAssets)
+    endif()
   endforeach()
 endif()
