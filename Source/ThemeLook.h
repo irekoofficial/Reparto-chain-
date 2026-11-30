@@ -64,23 +64,51 @@ struct RVLook2 : public juce::LookAndFeel_V4 {
             const float px = cx + std::sin(ang) * R * .9f, py = cy - std::cos(ang) * R * .9f;
             const bool on = (float)i / (float)(N - 1) <= pos + 1e-4f;
             g.setColour(on ? t.dotOn0.interpolatedWith(t.dotOn1, (float)i / (float)N * .6f) : t.dotOff);
-            g.fillEllipse(px - 1.7f, py - 1.7f, 3.4f, 3.4f);
+            { const float dr = juce::jmax(1.7f, R * .055f); g.fillEllipse(px - dr, py - dr, dr * 2.f, dr * 2.f); }
         }
-        const float rb = R * .76f;
-        g.setColour(t.bezel); g.fillEllipse(cx - rb, cy - rb, rb * 2, rb * 2);
-        g.setColour(t.bezelLine); g.drawEllipse(cx - rb, cy - rb, rb * 2, rb * 2, 1.6f);
-        const float rc = R * .62f;
-        g.setColour(C(0x88000000)); g.fillEllipse(cx - rc + 1, cy - rc + 3, rc * 2, rc * 2);          // sombra
-        g.setGradientFill(juce::ColourGradient(C(0xffb7b2c0), cx - rc * .5f, cy - rc * .7f, C(0xff2a2630), cx + rc * .6f, cy + rc, true));
-        g.fillEllipse(cx - rc, cy - rc, rc * 2, rc * 2);                                              // tapa metalica
-        g.setColour(C(0x55ffffff)); g.drawEllipse(cx - rc, cy - rc, rc * 2, rc * 2, 1.f);
-        for (int i = 0; i < 24; ++i) {                                                               // ranuras
-            const float an = (float)i * juce::MathConstants<float>::twoPi / 24.f, s = std::sin(an), c = -std::cos(an);
-            g.setColour(C(0x30000000)); g.drawLine(cx + s * (rc - 4), cy + c * (rc - 4), cx + s * (rc - 1), cy + c * (rc - 1), 1.f);
+        const float rb = R * .78f, rc = R * .66f;
+        // sombra proyectada (suave, hacia abajo)
+        for (int i = 6; i >= 1; --i) { g.setColour(juce::Colours::black.withAlpha(.075f)); const float e = (float)i * 1.6f; g.fillEllipse(cx - rb - e + 1.f, cy - rb - e + 4.f + (float)i * .6f, (rb + e) * 2.f, (rb + e) * 2.f); }
+        // aro de cromo: degradado lineal claro arriba / oscuro abajo
+        g.setGradientFill(juce::ColourGradient(C(0xfff2f0f6), cx, cy - rb, C(0xff1c1a22), cx, cy + rb, false));
+        g.fillEllipse(cx - rb, cy - rb, rb * 2.f, rb * 2.f);
+        g.setColour(C(0xff0c0a10)); g.fillEllipse(cx - rb + 2.f, cy - rb + 2.f, (rb - 2.f) * 2.f, (rb - 2.f) * 2.f);   // canal oscuro
+        // bisel inferior del cuerpo
+        g.setGradientFill(juce::ColourGradient(C(0xff3a3742), cx, cy - rc, C(0xff9a96a4), cx, cy + rc, false));
+        g.fillEllipse(cx - rc - 1.5f, cy - rc - 1.5f, (rc + 1.5f) * 2.f, (rc + 1.5f) * 2.f);
+        // cuerpo metalico: gajos con brillo anisotropico (tipo gradiente conico)
+        const int NW = 72;
+        const float L1 = juce::MathConstants<float>::pi * 1.75f;     // luz arriba-izquierda
+        for (int i = 0; i < NW; ++i) {
+            const float w0 = juce::MathConstants<float>::twoPi * (float)i / (float)NW, w1 = juce::MathConstants<float>::twoPi * (float)(i + 1) / (float)NW;
+            const float am = (w0 + w1) * .5f;
+            const float d1 = std::cos(am - L1), d2 = std::cos(am - L1 - juce::MathConstants<float>::pi);
+            float br = .30f + .55f * std::pow(juce::jmax(0.f, d1), 4.f) + .22f * std::pow(juce::jmax(0.f, d2), 6.f) + .06f * std::cos(am * 6.f);
+            br = juce::jlimit(0.f, 1.f, br);
+            juce::Path pw; pw.addPieSegment(cx - rc, cy - rc, rc * 2.f, rc * 2.f, w0, w1 + .012f, 0.f);
+            g.setColour(C::fromFloatRGBA(br * .93f, br * .93f, br, 1.f)); g.fillPath(pw);
         }
+        // dentado (moleteado) en el borde de la tapa
+        for (int i = 0; i < 60; ++i) {
+            const float an = (float)i * juce::MathConstants<float>::twoPi / 60.f, sn = std::sin(an), cs = -std::cos(an);
+            g.setColour(juce::Colours::black.withAlpha(.35f)); g.drawLine(cx + sn * (rc - 3.2f), cy + cs * (rc - 3.2f), cx + sn * rc, cy + cs * rc, 1.1f);
+        }
+        g.setColour(C(0x66ffffff)); g.drawEllipse(cx - rc, cy - rc, rc * 2.f, rc * 2.f, 1.f);
+        // cara superior: ligeramente hundida, con lineas de cepillado
+        const float rf = rc * .74f;
+        g.setGradientFill(juce::ColourGradient(C(0xffd8d5df), cx - rf * .5f, cy - rf * .6f, C(0xff55515e), cx + rf * .6f, cy + rf * .8f, false));
+        g.fillEllipse(cx - rf, cy - rf, rf * 2.f, rf * 2.f);
+        for (int i = 1; i <= 5; ++i) { g.setColour(juce::Colours::white.withAlpha(.05f)); const float rr = rf * (float)i / 5.5f; g.drawEllipse(cx - rr, cy - rr, rr * 2.f, rr * 2.f, .7f); }
+        g.setColour(C(0x80000000)); g.drawEllipse(cx - rf, cy - rf, rf * 2.f, rf * 2.f, 1.2f);
+        g.setColour(C(0x55ffffff)); g.drawEllipse(cx - rf + 1.2f, cy - rf + 1.2f, (rf - 1.2f) * 2.f, (rf - 1.2f) * 2.f, .8f);
+        // brillo especular
+        g.setGradientFill(juce::ColourGradient(C(0xaaffffff), cx - rf * .35f, cy - rf * .55f, C(0x00ffffff), cx - rf * .05f, cy - rf * .05f, true));
+        g.fillEllipse(cx - rf * .85f, cy - rf * .95f, rf * 1.1f, rf * .8f);
         const float a = a0 + pos * (a1 - a0), s = std::sin(a), c = -std::cos(a);
-        g.setColour(t.ind.withAlpha(.35f)); g.drawLine(cx + s * R * .2f, cy + c * R * .2f, cx + s * R * .57f, cy + c * R * .57f, 5.f);
-        g.setColour(t.ind); g.drawLine(cx + s * R * .2f, cy + c * R * .2f, cx + s * R * .57f, cy + c * R * .57f, 3.f);
+        g.setColour(juce::Colours::black.withAlpha(.5f)); g.drawLine(cx + s * R * .22f, cy + c * R * .22f + 1.f, cx + s * R * .54f, cy + c * R * .54f + 1.f, 5.2f);
+        g.setColour(t.ind.withAlpha(.30f)); g.drawLine(cx + s * R * .22f, cy + c * R * .22f, cx + s * R * .54f, cy + c * R * .54f, 6.f);
+        g.setColour(t.ind); g.drawLine(cx + s * R * .22f, cy + c * R * .22f, cx + s * R * .54f, cy + c * R * .54f, 3.2f);
+        g.setColour(C(0xccffffff)); g.drawLine(cx + s * R * .30f, cy + c * R * .30f, cx + s * R * .50f, cy + c * R * .50f, 1.1f);
     }
 
     static void pill(juce::Graphics& g, juce::Rectangle<float> r, const RVTheme& t, bool on, bool hover) {
