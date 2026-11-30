@@ -16,9 +16,10 @@ int main(int argc, char** argv) {
     printf("ok %dx%d\n", ed->getWidth(), ed->getHeight());
 #ifndef RV_LITE
     {   // V2: creditos y los otros temas
-        auto shot = [&](int theme, bool cred, const char* suffix) {
+        auto shot = [&](int theme, bool cred, const char* suffix, bool adv = false) {
             p.apvts.state.setProperty("theme", theme, nullptr);
             std::unique_ptr<juce::AudioProcessorEditor> e2(p.createEditor());
+            if (adv) if (auto* r = dynamic_cast<RVEditor*>(e2.get())) r->showAdvancedForPreview(true);
             if (cred) if (auto* r = dynamic_cast<RVEditor*>(e2.get())) r->showCreditsForPreview();
             juce::MessageManager::getInstance()->runDispatchLoopUntil(500);
             auto im = e2->createComponentSnapshot(e2->getLocalBounds(), true, 1.0f);
@@ -26,7 +27,7 @@ int main(int argc, char** argv) {
             juce::PNGImageFormat().writeImageToStream(im, o2);
         };
         shot(1, true, "-creditos-natural.png"); shot(0, true, "-creditos-oscuro.png"); shot(2, true, "-creditos-claro.png");
-        shot(0, false, "-oscuro.png"); shot(2, false, "-claro.png");
+        shot(0, false, "-oscuro.png"); shot(2, false, "-claro.png"); shot(1, false, "-avanzado.png", true);
     }
 #endif
     return 0;

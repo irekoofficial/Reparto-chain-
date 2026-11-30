@@ -53,15 +53,18 @@ RVEditor::RVEditor(RVProcessor& p) : AudioProcessorEditor(&p), proc(p) {
         bool hasV = false;
         for (auto& kv : rvPresets()[(size_t)idx].v) if (rvIsVocalId(kv.first)) hasV = true;
         showTab(hasV || idx == 0 ? 0 : 1);
+        syncSimple();
         applyScene();
     };
     content.addAndMakeVisible(presetBox);
     for (auto* b : { &vocalBtn, &masterBtn }) { b->setClickingTogglesState(true); content.addAndMakeVisible(b); }
     vocalAtt = std::make_unique<BA>(proc.apvts, "vocalOn", vocalBtn);
     masterAtt = std::make_unique<BA>(proc.apvts, "masterOn", masterBtn);
+    for (auto* b : { &modeSimple, &modeAdv }) { b->setClickingTogglesState(true); b->setRadioGroupId(79); content.addAndMakeVisible(b); }
+    modeSimple.onClick = [this] { applyMode(false); }; modeAdv.onClick = [this] { applyMode(true); };
     for (auto* b : { &tabVoz, &tabMaster }) { b->setClickingTogglesState(true); b->setRadioGroupId(77); content.addAndMakeVisible(b); }
     tabVoz.onClick = [this] { showTab(0); }; tabMaster.onClick = [this] { showTab(1); };
-    resetBtn.onClick = [this] { proc.setCurrentProgram(proc.getCurrentProgram()); };
+    resetBtn.onClick = [this] { proc.setCurrentProgram(proc.getCurrentProgram()); syncSimple(); };
     content.addAndMakeVisible(resetBtn);
     static const int pcts[4] = { 25, 50, 75, 100 };
     for (int i = 0; i < 4; ++i) {
@@ -102,6 +105,8 @@ RVEditor::RVEditor(RVProcessor& p) : AudioProcessorEditor(&p), proc(p) {
         }
     };
     addKnobs(uiTabVoz(), 0); addKnobs(uiTabMaster(), 1);
+    buildSimple();
+    advanced = (int)proc.apvts.state.getProperty("advanced", 0) != 0;
 
     // creditos
     content.addChildComponent(credits);
@@ -124,7 +129,8 @@ RVEditor::RVEditor(RVProcessor& p) : AudioProcessorEditor(&p), proc(p) {
     setScalePct(pct);
     applyTheme(theme);
     applyScene();
-    showTab(0);
+    syncSimple();
+    applyMode(advanced);
     startTimerHz(30);
 }
 
@@ -148,6 +154,7 @@ void RVEditor::applyTheme(int t) {
         k.s->setColour(juce::Slider::textBoxTextColourId, th.value);
         k.s->repaint();
     }
+    for (auto& k : sknobs) { k.l->setColour(juce::Label::textColourId, th.txt); k.s->setColour(juce::Slider::textBoxTextColourId, th.value); k.s->repaint(); }
     sendLookAndFeelChange();
     repaint();
 }
@@ -175,7 +182,7 @@ void RVEditor::showTab(int t) {
     tab = t;
     tabVoz.setToggleState(t == 0, juce::dontSendNotification);
     tabMaster.setToggleState(t == 1, juce::dontSendNotification);
-    for (auto& k : knobs) { const bool v = k.tab == t; k.s->setVisible(v); k.l->setVisible(v); }
+    for (auto& k : knobs) { const bool v = advanced && k.tab == t; k.s->setVisible(v); k.l->setVisible(v); }
     resized();
     panels.repaint();
 }
@@ -192,6 +199,7 @@ void RVEditor::timerCallback() {
         presetBox.setSelectedId(cp + 1, juce::dontSendNotification);
         season = rvPresetSeason(cp); hmode = 0;
         seBox.setSelectedId(season + 1, juce::dontSendNotification); hmBox.setSelectedId(1, juce::dontSendNotification);
+        syncSimple();
         applyScene();
     }
 }
@@ -206,16 +214,17 @@ void RVEditor::paintPanels(juce::Graphics& g) {
     g.setGradientFill(juce::ColourGradient(t.bg1, 0.f, 440.f, t.bg2, 0.f, (float)kH, false));
     g.fillRect(0, 440, kW, kH - 440);
     g.setColour(t.secBorder); g.drawHorizontalLine(440, 0.f, (float)kW);
-    const bool chainOn = proc.apvts.getRawParameterValue(tab == 0 ? "vocalOn" : "masterOn")->load() > .5f;
-    const float al = chainOn ? 1.f : .38f;
     for (auto& b : boxes) {
+        const bool chainOn = proc.apvts.getRawParameterValue(b.tab == 0 ? "vocalOn" : "masterOn")->load() > .5f;
+        const float al = chainOn ? 1.f : .38f;
         g.setColour(t.secBg.withMultipliedAlpha(al)); g.fillRoundedRectangle(b.r.toFloat(), 10.f);
         g.setColour(t.secBorder.withMultipliedAlpha(al)); g.drawRoundedRectangle(b.r.toFloat(), 10.f, 1.f);
         g.setColour(t.accentHi.withMultipliedAlpha(al)); g.setFont(juce::FontOptions(10.f, juce::Font::bold));
         g.drawText(upperEs(b.name), b.r.getX() + 8, b.r.getY() + 3, b.r.getWidth() - 12, 14, juce::Justification::left);
     }
-    g.setFont(juce::FontOptions(8.f)); g.setColour(t.hint);
-    for (auto& k : knobs) if (k.tab == tab) g.drawText(k.hint, k.hr, juce::Justification::centred);
+    g.setColour(t.hint);
+    if (advanced) { g.setFont(juce::FontOptions(8.f)); for (auto& k : knobs) if (k.tab == tab) g.drawText(k.hint, k.hr, juce::Justification::centred); }
+    else { g.setFont(juce::FontOptions(11.f)); for (auto& k : sknobs) g.drawText(k.hint, k.hr, juce::Justification::centred); }
 }
 
 void RVEditor::paintBrand(juce::Graphics& g) {
@@ -303,14 +312,33 @@ void RVEditor::resized() {
     presetBox.setBounds(774, 20, 304, 30);
     vocalBtn.setBounds(774, 56, 149, 26); masterBtn.setBounds(929, 56, 149, 26);
     for (int i = 0; i < 4; ++i) sizeBtn[i].setBounds(774 + i * 77, 90, 71, 24);
-    tabVoz.setBounds(16, 448, 70, 26); tabMaster.setBounds(92, 448, 84, 26);
+    modeSimple.setBounds(16, 448, 90, 26); modeAdv.setBounds(112, 448, 100, 26);
+    tabVoz.setBounds(240, 448, 70, 26); tabMaster.setBounds(316, 448, 84, 26);
     resetBtn.setBounds(960, 448, 124, 26);
     credits.setBounds(0, 0, kW, kH);
     thBox.setBounds(954, 24, 126, 26); hmBox.setBounds(954, 66, 126, 26); seBox.setBounds(954, 96, 126, 26);
     backBtn.setBounds(500, 770, 100, 34);
 
-    // secciones de la pestana actual, repartidas en filas centradas
     boxes.clear();
+    if (!advanced) {                                  // modo SIMPLE: perillas grandes
+        const int cell = 138, secW[2] = { 4 * cell + 12, 3 * cell + 12 }, y = 510;
+        int x = (kAvail - (secW[0] + secW[1] + 8)) / 2;
+        const char* nm[2] = { "VOZ", "MASTER" };
+        for (int g = 0; g < 2; ++g) {
+            boxes.push_back({ juce::Rectangle<int>(x, y, secW[g], 240), nm[g], g });
+            int c = 0;
+            for (auto& k : sknobs) if (k.group == g) {
+                const int kx = x + 6 + c * cell; ++c;
+                k.l->setBounds(kx, y + 24, cell, 16);
+                k.s->setBounds(kx + 4, y + 44, cell - 8, 172);
+                k.hr = juce::Rectangle<int>(kx, y + 218, cell, 14);
+            }
+            x += secW[g] + 8;
+        }
+        panels.repaint();
+        return;
+    }
+    // secciones de la pestana actual, repartidas en filas centradas
     const auto& secs = tab == 0 ? uiTabVoz() : uiTabMaster();
     std::vector<std::vector<int>> rows(1);
     int used = 0;
@@ -340,4 +368,71 @@ void RVEditor::resized() {
         y += kRowH;
     }
     panels.repaint();
+}
+
+// ---------------------------------------------------------------- modo simple
+void RVEditor::buildSimple() {
+    auto make = [this](const char* label, const char* hint, int group, const char* paramId, float pctScale, float init) {
+        SKnob k; k.group = group; k.hint = U8(hint);
+        k.s = std::make_unique<juce::Slider>(juce::Slider::RotaryVerticalDrag, juce::Slider::TextBoxBelow);
+        k.s->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 18);
+        k.s->setRotaryParameters(juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+        k.s->setMouseDragSensitivity(170); k.s->setTextBoxIsEditable(false);
+        k.l = std::make_unique<juce::Label>(juce::String(), juce::String(label));
+        k.l->setJustificationType(juce::Justification::centred); k.l->setFont(juce::FontOptions(13.f, juce::Font::bold));
+        k.l->setInterceptsMouseClicks(false, false);
+        if (paramId != nullptr) k.a = std::make_unique<SA>(proc.apvts, paramId, *k.s);
+        else { k.s->setRange(0.0, 1.0, 0.01); k.s->setValue(init, juce::dontSendNotification); k.s->setDoubleClickReturnValue(true, init); }
+        k.s->textFromValueFunction = [pctScale](double v) { return juce::String(juce::roundToInt((float)v * pctScale)) + "%"; };
+        k.s->updateText();
+        content.addAndMakeVisible(*k.s); content.addAndMakeVisible(*k.l);
+        sknobs.push_back(std::move(k));
+    };
+    make("VOZ", "intensidad del preset", 0, nullptr, 100.f, 1.f);           // 0
+    make("MAGIA", "brillo + saturacion", 0, nullptr, 100.f, 0.f);           // 1
+    make("REVERB", "espacio", 0, "revMix", 100.f, 0.f);                    // 2
+    make("DELAY", "eco", 0, "dlyMix", 100.f, 0.f);                         // 3
+    make("MASTER", "intensidad del master", 1, nullptr, 100.f, 1.f);        // 4
+    make("POTENCIA", "fuerza y volumen", 1, "mDrive", 100.f / 18.f, 0.f);   // 5
+    make("ANCHO", "apertura estereo", 1, "mWidth", 100.f, 1.f);            // 6
+    sknobs[0].s->onValueChange = [this] { if (!syncing) applyIntensity(0, (float)sknobs[0].s->getValue()); };
+    sknobs[4].s->onValueChange = [this] { if (!syncing) applyIntensity(1, (float)sknobs[4].s->getValue()); };
+    sknobs[1].s->onValueChange = [this] {
+        if (syncing) return;
+        const float m = (float)sknobs[1].s->getValue();
+        auto set = [this](const char* id, float v) { if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v)); };
+        set("satMix", m * 0.7f); set("satDrive", m * 10.f); set("eqAir", m * 4.f); set("eqPres", m * 3.f);
+    };
+}
+
+void RVEditor::applyIntensity(int group, float amt) {
+    Params p; rvApplyPreset(p, proc.getCurrentProgram());
+    auto set = [this](const char* id, float v) { if (auto* prm = proc.apvts.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1(v)); };
+    // los controles que tienen su propia perilla en el modo simple no se tocan aqui
+#define X(id,nm,mn,mx,df,sk,sec) \
+    if ((sec <= 6) == (group == 0) && std::string(#id) != "revMix" && std::string(#id) != "dlyMix" && std::string(#id) != "satMix" && std::string(#id) != "satDrive" \
+        && std::string(#id) != "eqAir" && std::string(#id) != "eqPres" && std::string(#id) != "mDrive" && std::string(#id) != "mWidth") \
+        set(#id, (float)(df) + (p.id - (float)(df)) * amt);
+    RV_PARAMS(X)
+#undef X
+}
+
+void RVEditor::syncSimple() {
+    syncing = true;
+    sknobs[0].s->setValue(1.0, juce::dontSendNotification);
+    sknobs[4].s->setValue(1.0, juce::dontSendNotification);
+    const float sm = proc.apvts.getRawParameterValue("satMix")->load();
+    sknobs[1].s->setValue(juce::jlimit(0.f, 1.f, sm / 0.7f), juce::dontSendNotification);
+    for (auto& k : sknobs) k.s->updateText();
+    syncing = false;
+}
+
+void RVEditor::applyMode(bool adv) {
+    advanced = adv;
+    proc.apvts.state.setProperty("advanced", adv ? 1 : 0, nullptr);
+    modeSimple.setToggleState(!adv, juce::dontSendNotification);
+    modeAdv.setToggleState(adv, juce::dontSendNotification);
+    tabVoz.setVisible(adv); tabMaster.setVisible(adv);
+    for (auto& k : sknobs) { k.s->setVisible(!adv); k.l->setVisible(!adv); }
+    showTab(tab);
 }
