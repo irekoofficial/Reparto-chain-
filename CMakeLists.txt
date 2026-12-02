@@ -16,10 +16,11 @@ endif()
 juce_add_plugin(RepartoVocalSuite
     COMPANY_NAME "Ireko"
     PLUGIN_MANUFACTURER_CODE Rpau
-    PLUGIN_CODE Rvs1
+    PLUGIN_CODE Rcv2
     FORMATS ${RV_FORMATS}
     AU_MAIN_TYPE kAudioUnitType_Effect
-    PRODUCT_NAME "Reparto Chain by Ireko"
+    PRODUCT_NAME "Reparto Chain V2"
+    BUNDLE_ID com.ireko.repartochainv2
     IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 

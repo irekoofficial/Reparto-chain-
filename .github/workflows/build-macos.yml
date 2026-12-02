@@ -14,18 +14,36 @@ jobs:
       - name: Firma ad-hoc y paquete
         run: |
           set -e
-          mkdir -p zip
-          mkdir -p pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components pkgroot/Applications out zip
-          find build -maxdepth 6 -name "*.vst3" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Library/Audio/Plug-Ins/VST3/; cp -R "$b" zip/; done
-          find build -maxdepth 6 -name "*.component" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Library/Audio/Plug-Ins/Components/; cp -R "$b" zip/; done
-          find build -maxdepth 6 -name "*.app" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Applications/; cp -R "$b" zip/; done
-          pkgbuild --root pkgroot --identifier com.ireko.repartochain --version 1.1.0 --install-location / out/RepartoChain-Mac.pkg
-          ditto -c -k --keepParent zip out/RepartoChain-Mac-manual.zip
+          mkdir -p zip pkgroot/Library/Audio/Plug-Ins/VST3 pkgroot/Library/Audio/Plug-Ins/Components pkgroot/Applications out res
+          find build -maxdepth 6 -name "Reparto Chain V2*.vst3" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Library/Audio/Plug-Ins/VST3/; cp -R "$b" zip/; done
+          find build -maxdepth 6 -name "Reparto Chain V2*.component" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Library/Audio/Plug-Ins/Components/; cp -R "$b" zip/; done
+          find build -maxdepth 6 -name "Reparto Chain V2*.app" -print0 | while IFS= read -r -d '' b; do codesign --force --deep -s - "$b"; cp -R "$b" pkgroot/Applications/; cp -R "$b" zip/; done
+          pkgbuild --root pkgroot --identifier com.ireko.repartochainv2 --version 2.0.0 --install-location / component.pkg
+          cp installer/mac-background.png res/background.png
+          cat > res/welcome.html <<'EOF'
+          <html><body style="font-family:-apple-system,Helvetica;font-size:14px"><h2>Reparto Chain V2</h2><p>Vocal &amp; Master Suite, de <b>by ireko</b>.</p><p>Esta versión se instala aparte: no reemplaza a tu Reparto Chain de la versión 1.</p></body></html>
+          EOF
+          cat > dist.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <installer-gui-script minSpecVersion="1">
+            <title>Reparto Chain V2</title>
+            <background file="background.png" alignment="left" scaling="proportional"/>
+            <background-darkAqua file="background.png" alignment="left" scaling="proportional"/>
+            <welcome file="welcome.html"/>
+            <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+            <choices-outline><line choice="default"><line choice="com.ireko.repartochainv2"/></line></choices-outline>
+            <choice id="default"/>
+            <choice id="com.ireko.repartochainv2" visible="false" title="Reparto Chain V2"><pkg-ref id="com.ireko.repartochainv2"/></choice>
+            <pkg-ref id="com.ireko.repartochainv2" version="2.0.0" onConclusion="none">component.pkg</pkg-ref>
+          </installer-gui-script>
+          EOF
+          productbuild --distribution dist.xml --resources res --package-path . "out/Reparto Chain V2 - Mac.pkg"
+          ditto -c -k --keepParent zip "out/Reparto Chain V2 - Mac (manual).zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: RepartoChain-Mac
+          name: RepartoChainV2-Mac
           path: out
       - name: Publicar en Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create mac-v1.1.${{ github.run_number }} out/* --title "Reparto Chain Mac" --notes "Build macOS (completo + Lite)"
+        run: gh release create mac-v1.1.${{ github.run_number }} out/* --title "Reparto Chain V2 - Instalador Mac" --notes "Instalador de Reparto Chain V2 (VST3, AU y Standalone). Se instala aparte de la V1."

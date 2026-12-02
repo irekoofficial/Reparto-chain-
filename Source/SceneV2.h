@@ -11,7 +11,7 @@ public:
     // 0 verano, 1 otono, 2 invierno, 3 primavera, 4 noche
     struct Clip { const char* name; int n; double fps; };
     static const Clip& clip(int i) {
-        static const Clip C[5] = { { "verano", 87, 12.0 }, { "otono", 152, 8.0 }, { "invierno", 80, 12.0 }, { "primavera", 80, 12.0 }, { "noche", 20, 12.0 } };
+        static const Clip C[5] = { { "verano", 87, 12.0 }, { "otono", 152, 8.0 }, { "invierno", 87, 12.0 }, { "primavera", 87, 12.0 }, { "noche", 15, 12.0 } };
         return C[juce::jlimit(0, 4, i)];
     }
     // estaciones: 0 verano 1 otono 2 invierno 3 primavera ; modo: 0 auto 1 dia 2 tarde 3 noche
